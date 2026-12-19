@@ -10,6 +10,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Разложить файлы по папкам
+        run: |
+          mkdir -p app/src/main/java/ru/schedule/widget app/src/main/res/layout app/src/main/res/xml app/src/main/res/drawable app/src/main/res/values
+          mv AndroidManifest.xml app/src/main/
+          mv MainActivity.kt Schedule.kt ScheduleWidget.kt app/src/main/java/ru/schedule/widget/
+          mv schedule_widget_info.xml app/src/main/res/xml/
+          mv styles.xml app/src/main/res/values/
+          mv widget_bg.xml app/src/main/res/drawable/
+          mv widget_schedule.xml app/src/main/res/layout/
+          for f in "build.gradle.kts" "build.gradle (1).kts"; do
+            if grep -q namespace "$f"; then cp "$f" app/build.gradle.kts; else cp "$f" root.tmp; fi
+          done
+          mv root.tmp build.gradle.kts
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
