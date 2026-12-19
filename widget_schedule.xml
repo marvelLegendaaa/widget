@@ -1,5 +1,4 @@
 
-<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/w_root"
     android:layout_width="match_parent"
@@ -19,36 +18,34 @@
             android:id="@+id/w_label"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:letterSpacing="0.05"
-            android:maxLines="1"
             android:textColor="#757575"
-            android:textSize="10sp" />
+            android:textSize="10sp"
+            android:maxLines="1" />
 
         <TextView
             android:id="@+id/w_current"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
-            android:ellipsize="end"
-            android:maxLines="1"
             android:textColor="#212121"
             android:textSize="16sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
 
         <TextView
             android:id="@+id/w_time"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:maxLines="1"
             android:textColor="#212121"
             android:textSize="25sp"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            android:maxLines="1" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -57,15 +54,13 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:textColor="#424242"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:textSize="13sp" />
 
             <TextView
                 android:id="@+id/w_timer_label"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="5dp"
-                android:maxLines="1"
                 android:textColor="#757575"
                 android:textSize="12sp" />
         </LinearLayout>
@@ -95,7 +90,6 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
-                android:letterSpacing="0.05"
                 android:text="ДАЛЬШЕ"
                 android:textColor="#757575"
                 android:textSize="10sp" />
@@ -107,65 +101,14 @@
                 android:format12Hour="HH:mm"
                 android:format24Hour="HH:mm"
                 android:textColor="#212121"
-                android:textSize="13sp"
-                android:textStyle="bold" />
+                android:textSize="13sp" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/r1_name"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="#212121"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/r1_time"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:maxLines="1"
-            android:textColor="#757575"
-            android:textSize="10sp" />
-
-        <TextView
-            android:id="@+id/r2_name"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="#212121"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/r2_time"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:maxLines="1"
-            android:textColor="#757575"
-            android:textSize="10sp" />
-
-        <TextView
-            android:id="@+id/r3_name"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textColor="#212121"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/r3_time"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:maxLines="1"
-            android:textColor="#757575"
-            android:textSize="10sp" />
+        <TextView android:id="@+id/r1_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#212121" android:textSize="12sp" android:textStyle="bold" />
+        <TextView android:id="@+id/r1_time" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#757575" android:textSize="10sp" />
+        <TextView android:id="@+id/r2_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#212121" android:textSize="12sp" android:textStyle="bold" />
+        <TextView android:id="@+id/r2_time" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#757575" android:textSize="10sp" />
+        <TextView android:id="@+id/r3_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#212121" android:textSize="12sp" android:textStyle="bold" />
+        <TextView android:id="@+id/r3_time" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="#757575" android:textSize="10sp" />
     </LinearLayout>
 </LinearLayout>
