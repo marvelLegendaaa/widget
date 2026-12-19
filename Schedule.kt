@@ -1,6 +1,10 @@
 package ru.schedule.widget
 
+import java.time.LocalDate
 import java.time.ZonedDateTime
+
+/** Одна строка «Дальше»: название и время (с днём, если не сегодня). */
+data class Slot(val name: String, val time: String, val day: String)
 
 data class State(
     val status: String,
@@ -9,7 +13,11 @@ data class State(
     val countdownLabel: String,
     val targetMillis: Long?,   // когда закончится текущее состояние (для таймера)
     val dayIndex: Int,         // 0 = пн ... 4 = пт, -1 = выходной
-    val lessonIndex: Int       // номер текущего урока (с 0) или -1
+    val lessonIndex: Int,      // номер текущего урока (с 0) или -1
+    // --- для виджета ---
+    val label: String,         // «СЕЙЧАС · 3 УРОК» / «СЛЕДУЮЩИЙ УРОК»
+    val focus: Slot,           // главный урок (текущий или ближайший)
+    val later: List<Slot>      // три урока после него
 )
 
 object Schedule {
@@ -48,7 +56,34 @@ object Schedule {
         now.toLocalDate().atStartOfDay(now.zone).plusSeconds(secOfDay.toLong())
             .toInstant().toEpochMilli()
 
+    private fun dayLabel(d: LocalDate, today: LocalDate) = when (d) {
+        today -> "Сегодня"
+        today.plusDays(1) -> "Завтра"
+        else -> dayNames[d.dayOfWeek.value - 1]
+    }
+
+    /** [count] уроков подряд, начиная с урока [startIdx] даты [from] (выходные пропускаются). */
+    private fun slotsFrom(from: LocalDate, today: LocalDate, startIdx: Int, count: Int): List<Slot> {
+        val out = mutableListOf<Slot>()
+        var d = from
+        var i = startIdx
+        while (out.size < count) {
+            if (d.dayOfWeek.value <= 5) {
+                val lessons = week[d.dayOfWeek.value - 1]
+                while (i < lessons.size && out.size < count) {
+                    val b = bells[i]
+                    out.add(Slot(lessons[i], "${fmt(b.first)} – ${fmt(b.second)}", dayLabel(d, today)))
+                    i++
+                }
+            }
+            d = d.plusDays(1)
+            i = 0
+        }
+        return out
+    }
+
     fun compute(now: ZonedDateTime = ZonedDateTime.now()): State {
+        val today = now.toLocalDate()
         val day = now.dayOfWeek.value - 1
         val sod = now.toLocalTime().toSecondOfDay()
 
@@ -58,31 +93,37 @@ object Schedule {
                 val s = bells[i].first * 60
                 val e = bells[i].second * 60
                 if (sod < s) {
+                    val slots = slotsFrom(today, today, i, 4)
                     return State(
                         if (i == 0) "До начала уроков" else "Перемена",
                         "—", lessons[i], "до начала урока",
-                        millisAt(now, s), day, -1
+                        millisAt(now, s), day, -1,
+                        "СЛЕДУЮЩИЙ УРОК", slots[0], slots.drop(1)
                     )
                 }
                 if (sod < e) {
                     val next = lessons.getOrNull(i + 1) ?: "уроки закончатся"
+                    val slots = slotsFrom(today, today, i, 4)
                     return State(
                         "Сейчас · ${i + 1} урок",
                         lessons[i], next, "до конца урока",
-                        millisAt(now, e), day, i
+                        millisAt(now, e), day, i,
+                        "СЕЙЧАС · ${i + 1} УРОК", slots[0], slots.drop(1)
                     )
                 }
             }
         }
 
         // Уроки закончились или выходной — показываем ближайший учебный день
-        var d = now.toLocalDate()
+        var d = today
         do { d = d.plusDays(1) } while (d.dayOfWeek.value > 5)
         val idx = d.dayOfWeek.value - 1
+        val slots = slotsFrom(d, today, 0, 4)
         return State(
             if (day in 0..4) "Уроки закончились" else "Выходной",
             "—", "${dayNames[idx]}: ${week[idx][0]}", "",
-            null, day, -1
+            null, day, -1,
+            "СЛЕДУЮЩИЙ УРОК", slots[0], slots.drop(1)
         )
     }
 
