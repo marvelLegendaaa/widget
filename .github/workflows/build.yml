@@ -12,15 +12,22 @@ jobs:
 
       - name: Разложить файлы по папкам
         run: |
-          mkdir -p app/src/main/java/ru/schedule/widget app/src/main/res/layout app/src/main/res/xml app/src/main/res/drawable app/src/main/res/values
-          mv AndroidManifest.xml app/src/main/
-          mv MainActivity.kt Schedule.kt ScheduleWidget.kt app/src/main/java/ru/schedule/widget/
-          mv schedule_widget_info.xml app/src/main/res/xml/
-          mv styles.xml app/src/main/res/values/
-          mv widget_bg.xml app/src/main/res/drawable/
-          mv widget_schedule.xml app/src/main/res/layout/
+          M=app/src/main
+          J=$M/java/ru/schedule/widget
+          mkdir -p $J $M/res/layout $M/res/xml $M/res/drawable $M/res/drawable-nodpi $M/res/values $M/res/mipmap-anydpi-v26
+          mv_if() { if [ -f "$1" ]; then mv "$1" "$2"; fi; }
+          mv_if AndroidManifest.xml $M/
+          for f in MainActivity.kt SettingsActivity.kt Schedule.kt ScheduleWidget.kt Prefs.kt; do mv_if $f $J/; done
+          mv_if schedule_widget_info.xml $M/res/xml/
+          mv_if styles.xml $M/res/values/
+          for f in widget_bg.xml bg_round.xml bg_card_round.xml; do mv_if $f $M/res/drawable/; done
+          mv_if widget_schedule.xml $M/res/layout/
+          mv_if ic_launcher_foreground.png $M/res/drawable-nodpi/
+          mv_if ic_launcher.xml $M/res/mipmap-anydpi-v26/
           for f in "build.gradle.kts" "build.gradle (1).kts"; do
-            if grep -q namespace "$f"; then cp "$f" app/build.gradle.kts; else cp "$f" root.tmp; fi
+            if [ -f "$f" ]; then
+              if grep -q namespace "$f"; then cp "$f" app/build.gradle.kts; else cp "$f" root.tmp; fi
+            fi
           done
           mv root.tmp build.gradle.kts
 
