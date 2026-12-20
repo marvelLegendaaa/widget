@@ -38,12 +38,25 @@ class ScheduleWidget : AppWidgetProvider() {
             if (ids.isEmpty()) return
 
             val now = ZonedDateTime.now()
-            val st = Schedule.compute(now)
+            val lang = Prefs.lang(context)
+            val pal = Palettes.resolve(context)
+            val st = Schedule.compute(now, lang)
 
             val v = RemoteViews(context.packageName, R.layout.widget_schedule)
+
+            // Цвета темы
+            v.setInt(R.id.w_bg, "setColorFilter", pal.surface)
+            v.setInt(R.id.w_card_bg, "setColorFilter", pal.surface2)
+
+            // Левая часть
             v.setTextViewText(R.id.w_label, st.label)
+            v.setTextColor(R.id.w_label, pal.sub)
             v.setTextViewText(R.id.w_current, st.focus.name)
-            v.setTextViewText(R.id.w_time, st.focus.time)
+            v.setTextColor(R.id.w_current, pal.text)
+            v.setTextViewText(R.id.w_time, st.focus.range)
+            v.setTextColor(R.id.w_time, pal.text)
+            v.setTextColor(R.id.w_timer, pal.accent)
+            v.setTextColor(R.id.w_timer_label, pal.sub)
 
             if (st.targetMillis != null) {
                 val base = SystemClock.elapsedRealtime() + (st.targetMillis - System.currentTimeMillis())
@@ -57,22 +70,22 @@ class ScheduleWidget : AppWidgetProvider() {
                 v.setTextViewText(R.id.w_timer_label, st.focus.day)
             }
 
+            // Правая карточка
+            v.setTextViewText(R.id.w_later_title, tr(lang, "ДАЛЬШЕ", "LATER"))
+            v.setTextColor(R.id.w_later_title, pal.sub)
+            v.setTextColor(R.id.w_clock, pal.text)
+
             val names = intArrayOf(R.id.r1_name, R.id.r2_name, R.id.r3_name)
             val times = intArrayOf(R.id.r1_time, R.id.r2_time, R.id.r3_time)
             for (i in 0..2) {
                 val slot = st.later.getOrNull(i)
-                if (slot != null) {
-                    v.setViewVisibility(names[i], View.VISIBLE)
-                    v.setViewVisibility(times[i], View.VISIBLE)
-                    v.setTextViewText(names[i], slot.name)
-                    v.setTextViewText(
-                        times[i],
-                        if (slot.day == "Сегодня") slot.time else "${slot.day}, ${slot.time}"
-                    )
-                } else {
-                    v.setViewVisibility(names[i], View.GONE)
-                    v.setViewVisibility(times[i], View.GONE)
-                }
+                v.setTextViewText(names[i], slot?.name ?: "")
+                v.setTextViewText(
+                    times[i],
+                    if (slot == null) "" else if (slot.isToday) slot.start else "${slot.shortDay} ${slot.start}"
+                )
+                v.setTextColor(names[i], pal.text)
+                v.setTextColor(times[i], pal.sub)
             }
 
             val open = PendingIntent.getActivity(

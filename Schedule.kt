@@ -3,26 +3,35 @@ package ru.schedule.widget
 import java.time.LocalDate
 import java.time.ZonedDateTime
 
-/** Одна строка «Дальше»: название и время (с днём, если не сегодня). */
-data class Slot(val name: String, val time: String, val day: String)
+/** Один урок для показа: название, время, день. */
+data class Slot(
+    val name: String,
+    val range: String,      // «8:45 – 9:25»
+    val start: String,      // «8:45»
+    val day: String,        // «Сегодня» / «Завтра» / «Среда»
+    val shortDay: String,   // «Ср»
+    val isToday: Boolean
+)
 
 data class State(
-    val status: String,
-    val current: String,
-    val next: String,
-    val countdownLabel: String,
-    val targetMillis: Long?,   // когда закончится текущее состояние (для таймера)
-    val dayIndex: Int,         // 0 = пн ... 4 = пт, -1 = выходной
-    val lessonIndex: Int,      // номер текущего урока (с 0) или -1
-    // --- для виджета ---
-    val label: String,         // «СЕЙЧАС · 3 УРОК» / «СЛЕДУЮЩИЙ УРОК»
-    val focus: Slot,           // главный урок (текущий или ближайший)
-    val later: List<Slot>      // три урока после него
+    val label: String,          // «СЕЙЧАС · 3 УРОК» / «СЛЕДУЮЩИЙ УРОК»
+    val countdownLabel: String, // «до конца урока»
+    val targetMillis: Long?,    // момент, до которого идёт таймер
+    val dayIndex: Int,          // 0 = пн ... 4 = пт, -1 = выходной
+    val lessonIndex: Int,       // идущий урок (с 0) или -1
+    val focus: Slot,            // главный урок
+    val later: List<Slot>       // три урока после него
 )
 
 object Schedule {
 
-    val dayNames = listOf("Понедельник", "Вторник", "Среда", "Четверг", "Пятница")
+    private val dayRu = listOf("Понедельник", "Вторник", "Среда", "Четверг", "Пятница")
+    private val dayEn = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday")
+    private val shortRu = listOf("Пн", "Вт", "Ср", "Чт", "Пт")
+    private val shortEn = listOf("Mon", "Tue", "Wed", "Thu", "Fri")
+
+    fun dayName(i: Int, lang: String) = if (lang == "en") dayEn[i] else dayRu[i]
+    private fun shortName(i: Int, lang: String) = if (lang == "en") shortEn[i] else shortRu[i]
 
     private fun t(h: Int, m: Int) = h * 60 + m
 
@@ -38,41 +47,75 @@ object Schedule {
         t(14, 20) to t(15, 0)
     )
 
-    /** Расписание. Чтобы что-то поменять, правьте названия здесь. */
+    /** Расписание (названия по-русски). Чтобы что-то поменять, правьте здесь. */
     val week: List<List<String>> = listOf(
-        // Понедельник
         listOf("Внеурочка", "Английский", "ОБЗР", "Алгебра", "Русский", "Литература", "Физика", "Физкультура"),
-        // Вторник
         listOf("Биология", "Английский", "Ест. / Фин. грамотность", "Труд", "Информатика", "Геометрия", "История", "Юный химик"),
-        // Среда
         listOf("География", "История", "Химия", "Русский", "Алгебра", "Вероятность и статистика", "Физкультура", "Конструирование и моделирование"),
-        // Четверг
         listOf("Английский", "Биология", "Геометрия", "Россия — мои горизонты", "Русский", "Физика", "География", "Волейбол"),
-        // Пятница
         listOf("История", "Алгебра", "Химия", "Литература", "Л/А", "Музыка", "Информатика")
     )
+
+    /** Английские названия предметов. */
+    private val en = mapOf(
+        "Внеурочка" to "Extracurricular",
+        "Английский" to "English",
+        "ОБЗР" to "Life Safety (OBZR)",
+        "Алгебра" to "Algebra",
+        "Русский" to "Russian",
+        "Литература" to "Literature",
+        "Физика" to "Physics",
+        "Физкультура" to "PE",
+        "Биология" to "Biology",
+        "Ест. / Фин. грамотность" to "Science / Fin. literacy",
+        "Труд" to "Technology",
+        "Информатика" to "Computer Science",
+        "Геометрия" to "Geometry",
+        "История" to "History",
+        "Юный химик" to "Young Chemist",
+        "География" to "Geography",
+        "Химия" to "Chemistry",
+        "Вероятность и статистика" to "Probability & Statistics",
+        "Конструирование и моделирование" to "Design & Modeling",
+        "Россия — мои горизонты" to "Russia: My Horizons",
+        "Волейбол" to "Volleyball",
+        "Л/А" to "L/A",
+        "Музыка" to "Music"
+    )
+
+    fun name(ru: String, lang: String) = if (lang == "en") (en[ru] ?: ru) else ru
 
     private fun millisAt(now: ZonedDateTime, secOfDay: Int): Long =
         now.toLocalDate().atStartOfDay(now.zone).plusSeconds(secOfDay.toLong())
             .toInstant().toEpochMilli()
 
-    private fun dayLabel(d: LocalDate, today: LocalDate) = when (d) {
-        today -> "Сегодня"
-        today.plusDays(1) -> "Завтра"
-        else -> dayNames[d.dayOfWeek.value - 1]
+    private fun dayLabel(d: LocalDate, today: LocalDate, lang: String) = when (d) {
+        today -> tr(lang, "Сегодня", "Today")
+        today.plusDays(1) -> tr(lang, "Завтра", "Tomorrow")
+        else -> dayName(d.dayOfWeek.value - 1, lang)
     }
 
     /** [count] уроков подряд, начиная с урока [startIdx] даты [from] (выходные пропускаются). */
-    private fun slotsFrom(from: LocalDate, today: LocalDate, startIdx: Int, count: Int): List<Slot> {
+    private fun slotsFrom(from: LocalDate, today: LocalDate, startIdx: Int, count: Int, lang: String): List<Slot> {
         val out = mutableListOf<Slot>()
         var d = from
         var i = startIdx
         while (out.size < count) {
             if (d.dayOfWeek.value <= 5) {
-                val lessons = week[d.dayOfWeek.value - 1]
+                val di = d.dayOfWeek.value - 1
+                val lessons = week[di]
                 while (i < lessons.size && out.size < count) {
                     val b = bells[i]
-                    out.add(Slot(lessons[i], "${fmt(b.first)} – ${fmt(b.second)}", dayLabel(d, today)))
+                    out.add(
+                        Slot(
+                            name(lessons[i], lang),
+                            "${fmt(b.first)} – ${fmt(b.second)}",
+                            fmt(b.first),
+                            dayLabel(d, today, lang),
+                            shortName(di, lang),
+                            d == today
+                        )
+                    )
                     i++
                 }
             }
@@ -82,10 +125,11 @@ object Schedule {
         return out
     }
 
-    fun compute(now: ZonedDateTime = ZonedDateTime.now()): State {
+    fun compute(now: ZonedDateTime, lang: String): State {
         val today = now.toLocalDate()
         val day = now.dayOfWeek.value - 1
         val sod = now.toLocalTime().toSecondOfDay()
+        val nextLabel = tr(lang, "СЛЕДУЮЩИЙ УРОК", "NEXT LESSON")
 
         if (day in 0..4) {
             val lessons = week[day]
@@ -93,22 +137,18 @@ object Schedule {
                 val s = bells[i].first * 60
                 val e = bells[i].second * 60
                 if (sod < s) {
-                    val slots = slotsFrom(today, today, i, 4)
+                    val slots = slotsFrom(today, today, i, 4, lang)
                     return State(
-                        if (i == 0) "До начала уроков" else "Перемена",
-                        "—", lessons[i], "до начала урока",
-                        millisAt(now, s), day, -1,
-                        "СЛЕДУЮЩИЙ УРОК", slots[0], slots.drop(1)
+                        nextLabel, tr(lang, "до начала урока", "until start"),
+                        millisAt(now, s), day, -1, slots[0], slots.drop(1)
                     )
                 }
                 if (sod < e) {
-                    val next = lessons.getOrNull(i + 1) ?: "уроки закончатся"
-                    val slots = slotsFrom(today, today, i, 4)
+                    val slots = slotsFrom(today, today, i, 4, lang)
                     return State(
-                        "Сейчас · ${i + 1} урок",
-                        lessons[i], next, "до конца урока",
-                        millisAt(now, e), day, i,
-                        "СЕЙЧАС · ${i + 1} УРОК", slots[0], slots.drop(1)
+                        tr(lang, "СЕЙЧАС · ${i + 1} УРОК", "NOW · LESSON ${i + 1}"),
+                        tr(lang, "до конца урока", "until end"),
+                        millisAt(now, e), day, i, slots[0], slots.drop(1)
                     )
                 }
             }
@@ -117,14 +157,8 @@ object Schedule {
         // Уроки закончились или выходной — показываем ближайший учебный день
         var d = today
         do { d = d.plusDays(1) } while (d.dayOfWeek.value > 5)
-        val idx = d.dayOfWeek.value - 1
-        val slots = slotsFrom(d, today, 0, 4)
-        return State(
-            if (day in 0..4) "Уроки закончились" else "Выходной",
-            "—", "${dayNames[idx]}: ${week[idx][0]}", "",
-            null, day, -1,
-            "СЛЕДУЮЩИЙ УРОК", slots[0], slots.drop(1)
-        )
+        val slots = slotsFrom(d, today, 0, 4, lang)
+        return State(nextLabel, "", null, day, -1, slots[0], slots.drop(1))
     }
 
     /** Когда в следующий раз нужно обновить виджет. */
