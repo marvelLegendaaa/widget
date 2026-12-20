@@ -19,7 +19,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** Ссылка на проект (внизу настроек). Замените на адрес своего репозитория. */
-const val GITHUB_URL = "https://github.com/marvelLegendaaa"
+const val GITHUB_URL = "https://github.com/marvelLegendaaa/widget"
 
 /** Выбор строки по языку. */
 fun tr(lang: String, ru: String, en: String) = if (lang == "en") en else ru
