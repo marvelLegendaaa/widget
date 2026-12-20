@@ -54,6 +54,7 @@ class ScheduleWidget : AppWidgetProvider() {
             val ids = manager.getAppWidgetIds(ComponentName(context, ScheduleWidget::class.java))
             if (ids.isEmpty()) return
 
+            Schedule.load(context)
             val now = ZonedDateTime.now()
             val lang = Prefs.lang(context)
             val pal = Palettes.resolve(context)
@@ -70,6 +71,8 @@ class ScheduleWidget : AppWidgetProvider() {
             st: State, lang: String, pal: Palette
         ): RemoteViews {
             val v = RemoteViews(context.packageName, R.layout.widget_schedule)
+            val off = st.dayOff
+            val dow = ZonedDateTime.now().dayOfWeek.value - 1
 
             // ---- «Стекло»: рисуем фон под реальный размер виджета ----
             val dens = context.resources.displayMetrics.density
@@ -95,11 +98,15 @@ class ScheduleWidget : AppWidgetProvider() {
             // ---- Левая часть ----
             v.setTextViewText(R.id.w_label, st.label)
             v.setTextColor(R.id.w_label, pal.sub)
-            v.setTextViewText(R.id.w_tile_num, st.focus.num.toString())
+            // В выходной в плитке — день недели, а вместо урока — «Выходной / Отдыхай!»
+            v.setTextViewText(
+                R.id.w_tile_num,
+                if (off) Schedule.shortDayName(dow, lang) else st.focus.num.toString()
+            )
             v.setTextColor(R.id.w_tile_num, pal.text)
-            v.setTextViewText(R.id.w_current, st.focus.name)
+            v.setTextViewText(R.id.w_current, if (off) Schedule.offShort(lang) else st.focus.name)
             v.setTextColor(R.id.w_current, pal.text)
-            v.setTextViewText(R.id.w_time, st.focus.range)
+            v.setTextViewText(R.id.w_time, if (off) Schedule.offCheer(lang) else st.focus.range)
             v.setTextColor(R.id.w_time, pal.text)
             v.setTextColor(R.id.w_timer, pal.accent)
             v.setTextColor(R.id.w_timer_label, pal.sub)
@@ -113,7 +120,10 @@ class ScheduleWidget : AppWidgetProvider() {
             } else {
                 v.setChronometer(R.id.w_timer, SystemClock.elapsedRealtime(), null, false)
                 v.setViewVisibility(R.id.w_timer, View.GONE)
-                v.setTextViewText(R.id.w_timer_label, st.focus.day)
+                v.setTextViewText(
+                    R.id.w_timer_label,
+                    if (off) Schedule.offNext(st, lang) else st.focus.day
+                )
             }
 
             // ---- Правая карточка ----

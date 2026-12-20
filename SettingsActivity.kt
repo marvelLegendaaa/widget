@@ -1,6 +1,11 @@
 package ru.schedule.widget
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -13,6 +18,11 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 
 class SettingsActivity : Activity() {
 
@@ -38,7 +48,7 @@ class SettingsActivity : Activity() {
 
     private fun card() = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
-        background = Ui.round(this@SettingsActivity, pal.surface, 22, pal.line)
+        background = Ui.glass(this@SettingsActivity, pal, 22, true)
         layoutParams = LinearLayout.LayoutParams(match, wrap).apply { bottomMargin = dp(20) }
     }
 
@@ -87,10 +97,146 @@ class SettingsActivity : Activity() {
         return row
     }
 
+    /** Строка-кнопка: заголовок и (необязательно) пояснение под ним. */
+    private fun action(title: String, sub: String? = null, onClick: (() -> Unit)? = null): LinearLayout {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+            if (onClick != null) setOnClickListener { onClick() }
+        }
+        row.addView(tv(title, 16f, pal.text))
+        if (sub != null) row.addView(tv(sub, 13f, pal.sub).apply { setPadding(0, dp(3), 0, 0) })
+        return row
+    }
+
+    private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+
     private fun changed() {
+        Schedule.load(this)
         ScheduleWidget.update(this)
         recreate()
     }
+
+    // ---------- Выбор файлов ----------
+
+    private fun pickText() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "text/*", "application/octet-stream"))
+        }
+        try {
+            startActivityForResult(i, REQ_TEXT)
+        } catch (e: ActivityNotFoundException) {
+            toast(tr(lang, "Не нашлось приложения для выбора файлов", "No file picker found"))
+        }
+    }
+
+    private fun pickImage() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "image/*"
+        }
+        try {
+            startActivityForResult(i, REQ_IMAGE)
+        } catch (e: ActivityNotFoundException) {
+            toast(tr(lang, "Не нашлось приложения для выбора файлов", "No file picker found"))
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) return
+        when (requestCode) {
+            REQ_TEXT -> importText(uri)
+            REQ_IMAGE -> {
+                if (ImageStore.import(this, uri)) {
+                    toast(tr(lang, "Фото добавлено", "Photo added"))
+                    recreate()
+                } else {
+                    toast(tr(lang, "Не удалось открыть изображение", "Couldn't open the image"))
+                }
+            }
+        }
+    }
+
+    /** Читает текст в UTF-8 / UTF-16 (с BOM); если не получилось — как windows-1251. */
+    private fun decode(b: ByteArray): String {
+        if (b.size >= 2 && ((b[0] == 0xFF.toByte() && b[1] == 0xFE.toByte()) ||
+                (b[0] == 0xFE.toByte() && b[1] == 0xFF.toByte()))
+        ) return String(b, Charsets.UTF_16)
+        return try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(b)).toString()
+        } catch (e: CharacterCodingException) {
+            String(b, Charset.forName("windows-1251"))
+        }
+    }
+
+    private fun importText(uri: Uri) {
+        val bytes = try {
+            contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        } catch (e: Exception) {
+            null
+        }
+        if (bytes == null) {
+            toast(tr(lang, "Не удалось прочитать файл", "Couldn't read the file"))
+            return
+        }
+        if (bytes.size > 200_000) {
+            toast(tr(lang, "Файл слишком большой для расписания", "The file is too large for a schedule"))
+            return
+        }
+        val text = decode(bytes)
+        when (val r = ScheduleParser.parse(text)) {
+            is ScheduleParser.Result.Ok -> {
+                Prefs.setCustomSchedule(this, text)
+                toast(
+                    tr(
+                        lang,
+                        "Расписание загружено: уроков в неделю — ${r.lessons}",
+                        "Schedule loaded: ${r.lessons} lessons per week"
+                    )
+                )
+                changed()
+            }
+            is ScheduleParser.Result.Error -> toast(tr(lang, r.ru, r.en))
+        }
+    }
+
+    private fun showHelp() {
+        val help = tr(
+            lang,
+            "Каждый день — отдельной строкой с названием (Понедельник, Вторник… или Пн, Вт…), " +
+                "под ним по одному уроку в строке. Знак «-» вместо названия — окно. " +
+                "Суббота и воскресенье не нужны.\n\n" +
+                "Время звонков указывать не обязательно. Если нужно — пишите перед названием: " +
+                "8:45-9:25 Алгебра.\n\n" +
+                "Совет: отправьте фото своего расписания любому ИИ-помощнику и попросите оформить его в таком виде.\n\n" +
+                "Пример:\n\n",
+            "Put each day on its own line (Monday, Tuesday… or Mon, Tue…), then one lesson per line below it. " +
+                "A lone \"-\" is a free period. Saturday and Sunday aren't needed.\n\n" +
+                "Bell times are optional. To set them, write the time before the name: 8:45-9:25 Algebra.\n\n" +
+                "Tip: send a photo of your timetable to any AI assistant and ask it to write it in this format.\n\n" +
+                "Example:\n\n"
+        )
+        AlertDialog.Builder(this)
+            .setTitle(tr(lang, "Как оформить файл", "File format"))
+            .setMessage(help + ScheduleParser.TEMPLATE)
+            .setPositiveButton(tr(lang, "Скопировать шаблон", "Copy template")) { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("schedule", ScheduleParser.TEMPLATE))
+                toast(tr(lang, "Шаблон скопирован", "Template copied"))
+            }
+            .setNegativeButton(tr(lang, "Закрыть", "Close"), null)
+            .show()
+    }
+
+    // ---------- Экран ----------
 
     private fun build() {
         pal = Palettes.resolve(this)
@@ -109,7 +255,8 @@ class SettingsActivity : Activity() {
         }
         header.addView(tv("←", 28f, pal.text).apply {
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            background = Ui.glass(this@SettingsActivity, pal, 22, false)
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) }
             setOnClickListener { finish() }
         })
         header.addView(tv(tr(lang, "Настройки", "Settings"), 24f, pal.text, true))
@@ -143,6 +290,69 @@ class SettingsActivity : Activity() {
         }
         root.addView(themeCard)
 
+        // Расписание из txt
+        val hasCustom = Prefs.customSchedule(this) != null
+        root.addView(sectionTitle(tr(lang, "РАСПИСАНИЕ", "SCHEDULE")))
+        val schCard = card()
+        schCard.addView(
+            action(
+                if (hasCustom) tr(lang, "Своё расписание", "Custom schedule")
+                else tr(lang, "Стандартное расписание", "Default schedule"),
+                if (hasCustom) tr(lang, "Загружено из txt-файла", "Loaded from a txt file")
+                else tr(lang, "Можно загрузить своё из txt-файла", "You can load your own from a txt file")
+            )
+        )
+        schCard.addView(divider())
+        schCard.addView(action(tr(lang, "Загрузить из txt-файла", "Load from a txt file")) { pickText() })
+        schCard.addView(divider())
+        schCard.addView(action(tr(lang, "Как оформить файл", "File format")) { showHelp() })
+        if (hasCustom) {
+            schCard.addView(divider())
+            schCard.addView(action(tr(lang, "Вернуть стандартное", "Restore default")) {
+                Prefs.setCustomSchedule(this, null)
+                toast(tr(lang, "Вернул стандартное расписание", "Default schedule restored"))
+                changed()
+            })
+        }
+        root.addView(schCard)
+
+        // Фото расписания
+        val hasImage = Prefs.imageFile(this).exists()
+        root.addView(sectionTitle(tr(lang, "ФОТО РАСПИСАНИЯ", "SCHEDULE PHOTO")))
+        val imgCard = card()
+        imgCard.addView(
+            action(
+                tr(lang, "Выбрать изображение", "Choose an image"),
+                if (hasImage) tr(lang, "Фото добавлено — оно на главном экране", "Photo added — it's on the main screen")
+                else tr(lang, "Покажется на главном экране", "Will be shown on the main screen")
+            ) { pickImage() }
+        )
+        if (hasImage) {
+            imgCard.addView(divider())
+            imgCard.addView(action(tr(lang, "Открыть", "Open")) {
+                startActivity(Intent(this, ImageActivity::class.java))
+            })
+            imgCard.addView(divider())
+            imgCard.addView(action(tr(lang, "Удалить фото", "Delete photo")) {
+                ImageStore.delete(this)
+                recreate()
+            })
+        }
+        root.addView(imgCard)
+        root.addView(
+            tv(
+                tr(
+                    lang,
+                    "Фото только показывается в приложении. Виджет берёт расписание из txt-файла.",
+                    "The photo is only shown in the app. The widget uses the schedule from the txt file."
+                ),
+                12f, pal.sub
+            ).apply {
+                setPadding(dp(6), 0, dp(6), dp(20))
+                layoutParams = LinearLayout.LayoutParams(match, wrap).apply { topMargin = -dp(8) }
+            }
+        )
+
         // Пружина, чтобы ссылка была внизу экрана
         root.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(match, 0, 1f) })
 
@@ -161,5 +371,10 @@ class SettingsActivity : Activity() {
             isFillViewport = true
             addView(root)
         })
+    }
+
+    private companion object {
+        const val REQ_TEXT = 101
+        const val REQ_IMAGE = 102
     }
 }

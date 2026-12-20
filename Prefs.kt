@@ -3,18 +3,23 @@ package ru.schedule.widget
 import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorFilter
 import android.graphics.Paint
-import android.graphics.drawable.ColorDrawable
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.view.View
+import java.io.File
 import java.util.Locale
 import kotlin.math.cos
 import kotlin.math.sin
 
 /** Ссылка на проект (внизу настроек). Замените на адрес своего репозитория. */
-const val GITHUB_URL = "https://github.com/marvelLegendaaa/widget"
+const val GITHUB_URL = "https://github.com/marvelLegendaaa"
 
 /** Выбор строки по языку. */
 fun tr(lang: String, ru: String, en: String) = if (lang == "en") en else ru
@@ -35,6 +40,16 @@ object Prefs {
     fun setTheme(c: Context, v: String) {
         sp(c).edit().putString("theme", v).apply()
     }
+
+    /** Текст своего расписания (из .txt) или null, если используется стандартное. */
+    fun customSchedule(c: Context): String? = sp(c).getString("custom_schedule", null)
+
+    fun setCustomSchedule(c: Context, v: String?) {
+        sp(c).edit().apply { if (v == null) remove("custom_schedule") else putString("custom_schedule", v) }.apply()
+    }
+
+    /** Файл с фото расписания (лежит во внутреннем хранилище приложения). */
+    fun imageFile(c: Context) = File(c.filesDir, "schedule_image.jpg")
 }
 
 class Palette(
@@ -82,16 +97,66 @@ object Ui {
         if (line != null) setStroke(dp(c, 1), line)
     }
 
+    /** «Стекло» как в виджете: [strong] = большая панель, иначе вложенная карточка / плитка. */
+    fun glass(c: Context, pal: Palette, radius: Int, strong: Boolean = true): Drawable =
+        GlassDrawable(pal, radius.toFloat(), strong, c.resources.displayMetrics.density)
+
+    fun mix(a: Int, b: Int, t: Float): Int = Color.rgb(
+        (Color.red(a) + (Color.red(b) - Color.red(a)) * t).toInt(),
+        (Color.green(a) + (Color.green(b) - Color.green(a)) * t).toInt(),
+        (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt()
+    )
+
+    /** Цвета диагонального фона экрана: левый верх → правый низ. */
+    fun screenStart(pal: Palette) = mix(pal.screen, pal.g1, if (pal.light) 0.5f else 0.25f)
+    fun screenEnd(pal: Palette) = mix(pal.screen, pal.g2, if (pal.light) 0.6f else 0.05f)
+
+    fun screenBg(pal: Palette) = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR, intArrayOf(screenStart(pal), screenEnd(pal))
+    )
+
     @Suppress("DEPRECATION")
     fun applyWindow(a: Activity, pal: Palette) {
         val w = a.window
-        w.statusBarColor = pal.screen
-        w.navigationBarColor = pal.screen
-        w.setBackgroundDrawable(ColorDrawable(pal.screen))
+        w.statusBarColor = screenStart(pal)
+        w.navigationBarColor = screenEnd(pal)
+        w.setBackgroundDrawable(screenBg(pal))
         w.decorView.systemUiVisibility =
             if (pal.light) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
             else 0
     }
+}
+
+/** Фон-«стекло» для любых View: картинка из [Glass], перерисованная под размер View. */
+class GlassDrawable(
+    private val pal: Palette,
+    private val radiusDp: Float,
+    private val strong: Boolean,
+    private val density: Float
+) : Drawable() {
+    private var bmp: Bitmap? = null
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    override fun onBoundsChange(b: Rect) {
+        bmp = if (b.width() < 4 || b.height() < 4) null else {
+            val s = minOf(1f, 900f / b.width())   // не рисуем в слишком больших битмапах
+            val w = (b.width() * s).toInt()
+            val h = (b.height() * s).toInt()
+            val r = radiusDp * density * s
+            val sw = (if (strong) 1.6f else 1.2f) * density * s
+            if (strong) Glass.panel(w, h, r, sw, pal) else Glass.card(w, h, r, sw, pal)
+        }
+    }
+
+    override fun draw(canvas: Canvas) {
+        bmp?.let { canvas.drawBitmap(it, null, bounds, paint) }
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(colorFilter: ColorFilter?) {}
+
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
 /** Кнопка-шестерёнка, нарисованная кодом (без эмодзи и картинок). */

@@ -2,13 +2,17 @@ package ru.schedule.widget
 
 import android.app.Activity
 import android.content.Intent
+import android.graphics.Outline
 import android.graphics.Typeface
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextClock
@@ -27,6 +31,7 @@ class MainActivity : Activity() {
 
     private lateinit var tvDate: TextView
     private lateinit var tvLabel: TextView
+    private lateinit var tvTile: TextView
     private lateinit var tvFocus: TextView
     private lateinit var tvTime: TextView
     private lateinit var tvCountdown: TextView
@@ -46,7 +51,6 @@ class MainActivity : Activity() {
 
     private fun dp(v: Int) = Ui.dp(this, v)
     private fun lp(w: Int, h: Int, weight: Float = 0f) = LinearLayout.LayoutParams(w, h, weight)
-    private fun round(color: Int, r: Int, line: Int? = null) = Ui.round(this, color, r, line)
 
     private fun tv(s: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
         text = s
@@ -55,16 +59,31 @@ class MainActivity : Activity() {
         if (bold) setTypeface(typeface, Typeface.BOLD)
     }
 
+    /** Стеклянная плитка с короткой надписью (номер урока / день недели). */
+    private fun tile(size: Int, textSize: Float, strong: Boolean = false) = TextView(this).apply {
+        gravity = Gravity.CENTER
+        this.textSize = textSize
+        setTextColor(pal.text)
+        setTypeface(typeface, Typeface.BOLD)
+        background = Ui.glass(this@MainActivity, pal, 8, strong)
+        layoutParams = lp(dp(size), dp(size))
+    }
+
+    /** Ключ, при смене которого интерфейс нужно собрать заново. */
     private fun currentKey() =
-        Prefs.lang(this) + "|" + Prefs.theme(this) + "|" + resources.configuration.uiMode
+        Prefs.lang(this) + "|" + Prefs.theme(this) + "|" + resources.configuration.uiMode +
+            "|" + (Prefs.customSchedule(this)?.hashCode() ?: 0) +
+            "|" + Prefs.imageFile(this).lastModified()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Schedule.load(this)
         buildUi()
     }
 
     override fun onResume() {
         super.onResume()
+        Schedule.load(this)
         if (currentKey() != builtKey) buildUi()
         handler.post(tick)
         ScheduleWidget.update(this)
@@ -105,6 +124,7 @@ class MainActivity : Activity() {
         headLeft.addView(tvDate)
         val gear = GearView(this, pal.text).apply {
             layoutParams = lp(dp(44), dp(44))
+            background = Ui.glass(this@MainActivity, pal, 22, false)
             setOnClickListener { startActivity(Intent(this@MainActivity, SettingsActivity::class.java)) }
         }
         header.addView(headLeft)
@@ -115,7 +135,7 @@ class MainActivity : Activity() {
         val top = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = round(pal.surface, 26, pal.line)
+            background = Ui.glass(this@MainActivity, pal, 26, true)
             layoutParams = lp(match, wrap).apply {
                 topMargin = dp(16)
                 bottomMargin = dp(14)
@@ -128,15 +148,22 @@ class MainActivity : Activity() {
             layoutParams = lp(0, wrap, 1.2f)
         }
         tvLabel = tv("", 11f, pal.sub).apply { letterSpacing = 0.05f }
-        tvFocus = tv("", 20f, pal.text, true).apply {
+        tvTile = tile(30, 14f)
+        tvFocus = tv("", 19f, pal.text, true).apply {
             maxLines = 2
             ellipsize = TextUtils.TruncateAt.END
-            setPadding(0, dp(4), 0, 0)
+            layoutParams = lp(0, wrap, 1f).apply { marginStart = dp(10) }
         }
-        tvTime = tv("", 32f, pal.text, true)
+        val focusRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        focusRow.addView(tvTile)
+        focusRow.addView(tvFocus)
+        tvTime = tv("", 30f, pal.text, true)
         tvCountdown = tv("", 15f, pal.accent, true).apply { setPadding(0, dp(2), 0, 0) }
         left.addView(tvLabel)
-        left.addView(tvFocus)
+        left.addView(focusRow)
         left.addView(tvTime)
         left.addView(tvCountdown)
 
@@ -144,7 +171,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
-            background = round(pal.surface2, 20)
+            background = Ui.glass(this@MainActivity, pal, 20, false)
             layoutParams = lp(0, wrap, 1f).apply { marginStart = dp(12) }
         }
         right.addView(tv(tr(lang, "ДАЛЬШЕ", "LATER"), 11f, pal.sub).apply { letterSpacing = 0.05f })
@@ -187,16 +214,25 @@ class MainActivity : Activity() {
             .format(now).replaceFirstChar { it.uppercase() }
 
         tvLabel.text = st.label
-        tvFocus.text = st.focus.name
-        tvTime.text = st.focus.range
-        if (st.targetMillis != null) {
-            val sec = ((st.targetMillis - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
-            val time = if (sec >= 3600)
-                "%d:%02d:%02d".format(sec / 3600, (sec % 3600) / 60, sec % 60)
-            else "%d:%02d".format(sec / 60, sec % 60)
-            tvCountdown.text = "$time  ${st.countdownLabel}"
+        if (st.dayOff) {
+            // Выходной: день недели в плитке, «Сегодня выходной» и «Отдыхай!»
+            tvTile.text = Schedule.shortDayName(now.dayOfWeek.value - 1, lang)
+            tvFocus.text = Schedule.offTitle(lang)
+            tvTime.text = Schedule.offCheer(lang)
+            tvCountdown.text = Schedule.offNext(st, lang)
         } else {
-            tvCountdown.text = st.focus.day
+            tvTile.text = st.focus.num.toString()
+            tvFocus.text = st.focus.name
+            tvTime.text = st.focus.range
+            if (st.targetMillis != null) {
+                val sec = ((st.targetMillis - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
+                val time = if (sec >= 3600)
+                    "%d:%02d:%02d".format(sec / 3600, (sec % 3600) / 60, sec % 60)
+                else "%d:%02d".format(sec / 60, sec % 60)
+                tvCountdown.text = "$time  ${st.countdownLabel}"
+            } else {
+                tvCountdown.text = st.focus.day
+            }
         }
 
         for (i in 0..2) {
@@ -215,24 +251,35 @@ class MainActivity : Activity() {
 
     private fun buildWeek(st: State) {
         weekBox.removeAllViews()
-        for (d in Schedule.week.indices) {
+        val week = Schedule.week
+        val bells = Schedule.bells
+        for (d in week.indices) {
             val isToday = d == st.dayIndex
             val c = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(16), dp(14), dp(16), dp(12))
-                background = round(if (isToday) pal.surface2 else pal.surface, 22, pal.line)
+                background = Ui.glass(this@MainActivity, pal, 22, isToday)
                 layoutParams = lp(match, wrap).apply { bottomMargin = dp(12) }
             }
             c.addView(tv(Schedule.dayName(d, lang), 17f, pal.text, true).apply {
                 setPadding(0, 0, 0, dp(6))
             })
-            for ((i, ruName) in Schedule.week[d].withIndex()) {
-                val current = isToday && i == st.lessonIndex
-                val row = LinearLayout(this).apply { setPadding(0, dp(4), 0, dp(4)) }
-                row.addView(tv("${i + 1}", 14f, pal.sub, current).apply {
-                    layoutParams = lp(dp(22), wrap)
+            if (week[d].isEmpty()) {
+                c.addView(tv(tr(lang, "Уроков нет", "No lessons"), 14f, pal.sub).apply {
+                    setPadding(0, dp(4), 0, dp(4))
                 })
-                val b = Schedule.bells[i]
+            }
+            for ((i, ruName) in week[d].withIndex()) {
+                val current = isToday && i == st.lessonIndex
+                val row = LinearLayout(this).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(4), 0, dp(4))
+                }
+                row.addView(tile(26, 12f, current).apply {
+                    text = "${i + 1}"
+                    layoutParams = lp(dp(26), dp(26)).apply { marginEnd = dp(10) }
+                })
+                val b = bells[i]
                 row.addView(tv("${Schedule.fmt(b.first)}–${Schedule.fmt(b.second)}", 14f, pal.sub, current).apply {
                     layoutParams = lp(dp(94), wrap)
                 })
@@ -241,6 +288,39 @@ class MainActivity : Activity() {
                 })
                 c.addView(row)
             }
+            weekBox.addView(c)
+        }
+
+        // Фото расписания, если пользователь его добавил
+        val img = Prefs.imageFile(this)
+        val bmp = if (img.exists()) ImageStore.load(img, 1080) else null
+        if (bmp != null) {
+            val c = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(14), dp(16), dp(16))
+                background = Ui.glass(this@MainActivity, pal, 22, false)
+                layoutParams = lp(match, wrap).apply { bottomMargin = dp(12) }
+                setOnClickListener { startActivity(Intent(this@MainActivity, ImageActivity::class.java)) }
+            }
+            c.addView(tv(tr(lang, "Фото расписания", "Schedule photo"), 17f, pal.text, true).apply {
+                setPadding(0, 0, 0, dp(10))
+            })
+            c.addView(ImageView(this).apply {
+                setImageBitmap(bmp)
+                adjustViewBounds = true
+                maxHeight = dp(320)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = lp(match, wrap)
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
+                    }
+                }
+                clipToOutline = true
+            })
+            c.addView(tv(tr(lang, "Нажмите, чтобы открыть", "Tap to open"), 12f, pal.sub).apply {
+                setPadding(0, dp(8), 0, 0)
+            })
             weekBox.addView(c)
         }
     }

@@ -23,6 +23,10 @@
             android:name=".SettingsActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".ImageActivity"
+            android:exported="false" />
+
         <receiver
             android:name=".ScheduleWidget"
             android:exported="true">
