@@ -45,16 +45,18 @@ class Palette(
     val sub: Int,
     val accent: Int,
     val line: Int,
-    val light: Boolean
+    val light: Boolean,
+    val g1: Int = surface,  // градиент «стекла» виджета: верх-лево
+    val g2: Int = surface   // низ-право
 )
 
 object Palettes {
     private fun c(s: String) = Color.parseColor(s)
 
-    val LIGHT = Palette(c("#ECEDF0"), c("#FFFFFF"), c("#EFF0F4"), c("#111214"), c("#6C6F78"), c("#111214"), c("#DCDEE3"), true)
-    val DARK = Palette(c("#0E0E10"), c("#1E1E21"), c("#2D2D31"), c("#F4F4F5"), c("#9C9CA4"), c("#FFFFFF"), c("#38383D"), false)
-    val ASTRA = Palette(c("#180F30"), c("#33226A"), c("#4C3A93"), c("#FFFFFF"), c("#C9BCF4"), c("#D6C8FF"), c("#5A47A5"), false)
-    val GRAY = Palette(c("#E8E8E8"), c("#F5F5F5"), c("#E0E0E0"), c("#212121"), c("#757575"), c("#424242"), c("#CFCFCF"), true)
+    val LIGHT = Palette(c("#ECEDF0"), c("#FFFFFF"), c("#EFF0F4"), c("#111214"), c("#6C6F78"), c("#111214"), c("#DCDEE3"), true, c("#FFFFFF"), c("#E6E9F0"))
+    val DARK = Palette(c("#0E0E10"), c("#1E1E21"), c("#2D2D31"), c("#F4F4F5"), c("#9C9CA4"), c("#FFFFFF"), c("#38383D"), false, c("#3C3C44"), c("#16161A"))
+    val ASTRA = Palette(c("#180F30"), c("#33226A"), c("#4C3A93"), c("#FFFFFF"), c("#C9BCF4"), c("#D6C8FF"), c("#5A47A5"), false, c("#7C5BEE"), c("#AA4FC2"))
+    val GRAY = Palette(c("#E8E8E8"), c("#F5F5F5"), c("#E0E0E0"), c("#212121"), c("#757575"), c("#424242"), c("#CFCFCF"), true, c("#FBFBFB"), c("#D9D9D9"))
 
     fun byKey(ctx: Context, key: String): Palette = when (key) {
         "light" -> LIGHT

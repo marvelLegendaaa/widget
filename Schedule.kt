@@ -10,7 +10,8 @@ data class Slot(
     val start: String,      // «8:45»
     val day: String,        // «Сегодня» / «Завтра» / «Среда»
     val shortDay: String,   // «Ср»
-    val isToday: Boolean
+    val isToday: Boolean,
+    val num: Int            // номер урока (с 1)
 )
 
 data class State(
@@ -113,7 +114,8 @@ object Schedule {
                             fmt(b.first),
                             dayLabel(d, today, lang),
                             shortName(di, lang),
-                            d == today
+                            d == today,
+                            i + 1
                         )
                     )
                     i++
