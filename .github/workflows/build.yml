@@ -17,7 +17,7 @@ jobs:
           mkdir -p $J $M/res/layout $M/res/xml $M/res/drawable $M/res/drawable-nodpi $M/res/values $M/res/mipmap-anydpi-v26
           mv_if() { if [ -f "$1" ]; then mv "$1" "$2"; fi; }
           mv_if AndroidManifest.xml $M/
-          for f in MainActivity.kt SettingsActivity.kt Schedule.kt ScheduleWidget.kt Prefs.kt; do mv_if $f $J/; done
+          for f in MainActivity.kt SettingsActivity.kt ImageActivity.kt Schedule.kt ScheduleWidget.kt Prefs.kt; do mv_if $f $J/; done
           mv_if schedule_widget_info.xml $M/res/xml/
           mv_if styles.xml $M/res/values/
           for f in widget_bg.xml bg_round.xml bg_card_round.xml; do mv_if $f $M/res/drawable/; done
