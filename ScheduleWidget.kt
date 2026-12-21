@@ -19,6 +19,7 @@ import android.graphics.Shader
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import java.time.ZonedDateTime
@@ -71,7 +72,7 @@ class ScheduleWidget : AppWidgetProvider() {
             st: State, lang: String, pal: Palette
         ): RemoteViews {
             val v = RemoteViews(context.packageName, R.layout.widget_schedule)
-            val off = st.dayOff
+            val rest = st.dayOff || st.done   // выходной или уроки уже закончились
             val dow = ZonedDateTime.now().dayOfWeek.value - 1
 
             // ---- «Стекло»: рисуем фон под реальный размер виджета ----
@@ -98,20 +99,44 @@ class ScheduleWidget : AppWidgetProvider() {
             // ---- Левая часть ----
             v.setTextViewText(R.id.w_label, st.label)
             v.setTextColor(R.id.w_label, pal.sub)
-            // В выходной в плитке — день недели, а вместо урока — «Выходной / Отдыхай!»
+            // В покое (выходной / уроки окончены) в плитке — день недели
             v.setTextViewText(
                 R.id.w_tile_num,
-                if (off) Schedule.shortDayName(dow, lang) else st.focus.num.toString()
+                if (rest) Schedule.shortDayName(dow, lang) else st.focus.num.toString()
             )
             v.setTextColor(R.id.w_tile_num, pal.text)
-            v.setTextViewText(R.id.w_current, if (off) Schedule.offShort(lang) else st.focus.name)
+            v.setTextViewText(
+                R.id.w_current,
+                when {
+                    st.dayOff -> Schedule.offShort(lang)
+                    st.done -> Schedule.doneCheer(lang)
+                    else -> st.focus.name
+                }
+            )
             v.setTextColor(R.id.w_current, pal.text)
-            v.setTextViewText(R.id.w_time, if (off) Schedule.offCheer(lang) else st.focus.range)
+            v.setTextViewText(
+                R.id.w_time,
+                when {
+                    st.dayOff -> Schedule.offCheer(lang)
+                    st.done -> Schedule.doneHome(lang)
+                    else -> st.focus.range
+                }
+            )
+            if (st.done) v.setTextViewTextSize(R.id.w_time, TypedValue.COMPLEX_UNIT_SP, 20f)
             v.setTextColor(R.id.w_time, pal.text)
             v.setTextColor(R.id.w_timer, pal.accent)
             v.setTextColor(R.id.w_timer_label, pal.sub)
 
-            if (st.targetMillis != null) {
+            if (st.noSchedule) {
+                // Расписание ещё не добавлено: одна подсказка вместо урока и таймера
+                v.setViewVisibility(R.id.w_row, View.GONE)
+                v.setViewVisibility(R.id.w_time, View.GONE)
+                v.setViewVisibility(R.id.w_timer_row, View.GONE)
+                v.setViewVisibility(R.id.w_msg, View.VISIBLE)
+                v.setTextViewText(R.id.w_msg, Schedule.emptyWidget(lang))
+                v.setTextColor(R.id.w_msg, pal.text)
+                v.setChronometer(R.id.w_timer, SystemClock.elapsedRealtime(), null, false)
+            } else if (st.targetMillis != null) {
                 val base = SystemClock.elapsedRealtime() + (st.targetMillis - System.currentTimeMillis())
                 v.setChronometerCountDown(R.id.w_timer, true)
                 v.setChronometer(R.id.w_timer, base, null, true)
@@ -122,7 +147,7 @@ class ScheduleWidget : AppWidgetProvider() {
                 v.setViewVisibility(R.id.w_timer, View.GONE)
                 v.setTextViewText(
                     R.id.w_timer_label,
-                    if (off) Schedule.offNext(st, lang) else st.focus.day
+                    if (rest) Schedule.offNext(st, lang) else st.focus.day
                 )
             }
 

@@ -19,7 +19,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /** Ссылка на проект (внизу настроек). Замените на адрес своего репозитория. */
-const val GITHUB_URL = "https://github.com/marvelLegendaaa/widget"
+const val GITHUB_URL = "https://github.com/marvelLegendaaa"
 
 /** Выбор строки по языку. */
 fun tr(lang: String, ru: String, en: String) = if (lang == "en") en else ru
@@ -34,8 +34,11 @@ object Prefs {
         sp(c).edit().putString("lang", v).apply()
     }
 
-    /** system | light | dark | astra | gray */
-    fun theme(c: Context): String = sp(c).getString("theme", null) ?: "system"
+    /** system | light | dark | astra | blood | ocean | tropic */
+    fun theme(c: Context): String {
+        val t = sp(c).getString("theme", null) ?: "system"
+        return if (t == "gray") "system" else t   // серо-белую тему убрали
+    }
 
     fun setTheme(c: Context, v: String) {
         sp(c).edit().putString("theme", v).apply()
@@ -47,6 +50,29 @@ object Prefs {
     fun setCustomSchedule(c: Context, v: String?) {
         sp(c).edit().apply { if (v == null) remove("custom_schedule") else putString("custom_schedule", v) }.apply()
     }
+
+    /** Свои звонки: список (начало, конец) в минутах от полуночи, либо null — стандартные. */
+    fun bells(c: Context): List<Pair<Int, Int>>? {
+        val raw = sp(c).getString("bells", null) ?: return null
+        val out = ArrayList<Pair<Int, Int>>()
+        for (part in raw.split(';')) {
+            val ab = part.split('-')
+            if (ab.size != 2) continue
+            val a = ab[0].toIntOrNull() ?: continue
+            val b = ab[1].toIntOrNull() ?: continue
+            if (a in 0..1439 && b in 1..1439 && b > a) out.add(a to b)
+        }
+        return if (out.isEmpty()) null else out
+    }
+
+    fun setBells(c: Context, v: List<Pair<Int, Int>>?) {
+        sp(c).edit().apply {
+            if (v == null) remove("bells") else putString("bells", v.joinToString(";") { "${it.first}-${it.second}" })
+        }.apply()
+    }
+
+    /** Для сравнения «изменились ли звонки» (пересборка экрана). */
+    fun bellsKey(c: Context): String = sp(c).getString("bells", "") ?: ""
 
     /** Файл с фото расписания (лежит во внутреннем хранилище приложения). */
     fun imageFile(c: Context) = File(c.filesDir, "schedule_image.jpg")
@@ -71,13 +97,20 @@ object Palettes {
     val LIGHT = Palette(c("#ECEDF0"), c("#FFFFFF"), c("#EFF0F4"), c("#111214"), c("#6C6F78"), c("#111214"), c("#DCDEE3"), true, c("#FFFFFF"), c("#E6E9F0"))
     val DARK = Palette(c("#0E0E10"), c("#1E1E21"), c("#2D2D31"), c("#F4F4F5"), c("#9C9CA4"), c("#FFFFFF"), c("#38383D"), false, c("#3C3C44"), c("#16161A"))
     val ASTRA = Palette(c("#180F30"), c("#33226A"), c("#4C3A93"), c("#FFFFFF"), c("#C9BCF4"), c("#D6C8FF"), c("#5A47A5"), false, c("#7C5BEE"), c("#AA4FC2"))
-    val GRAY = Palette(c("#E8E8E8"), c("#F5F5F5"), c("#E0E0E0"), c("#212121"), c("#757575"), c("#424242"), c("#CFCFCF"), true, c("#FBFBFB"), c("#D9D9D9"))
+    // Кровавая: тёмно-красные тона
+    val BLOOD = Palette(c("#1A0508"), c("#4A0E16"), c("#6B1822"), c("#FFFFFF"), c("#F2B8BE"), c("#FFB4BA"), c("#8A2330"), false, c("#B3202F"), c("#6E0D1A"))
+    // Океаническая: сине-голубые тона
+    val OCEAN = Palette(c("#04182B"), c("#0B3A5E"), c("#155C8A"), c("#FFFFFF"), c("#B5DDF5"), c("#8FE3FF"), c("#1F6E9E"), false, c("#1C6FD1"), c("#22B8E6"))
+    // Тропическая: зелёные тона
+    val TROPIC = Palette(c("#04200F"), c("#0D4A24"), c("#17703A"), c("#FFFFFF"), c("#B8EBC7"), c("#8CFFB0"), c("#1F8A4A"), false, c("#1FAF5A"), c("#0E7A5F"))
 
     fun byKey(ctx: Context, key: String): Palette = when (key) {
         "light" -> LIGHT
         "dark" -> DARK
         "astra" -> ASTRA
-        "gray" -> GRAY
+        "blood" -> BLOOD
+        "ocean" -> OCEAN
+        "tropic" -> TROPIC
         else -> {
             val night = (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
                 Configuration.UI_MODE_NIGHT_YES

@@ -1,6 +1,11 @@
 package ru.schedule.widget
 
 import android.content.Context
+import android.net.Uri
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.Charset
+import java.nio.charset.CodingErrorAction
 import java.time.LocalDate
 import java.time.ZonedDateTime
 
@@ -23,7 +28,9 @@ data class State(
     val lessonIndex: Int,       // идущий урок (с 0) или -1
     val focus: Slot,            // главный урок (в выходной — первый ближайший)
     val later: List<Slot>,      // три урока после него
-    val dayOff: Boolean = false // сегодня нет уроков (сб, вс или пустой день)
+    val dayOff: Boolean = false,      // сегодня нет уроков (сб, вс или пустой день)
+    val done: Boolean = false,        // сегодняшние уроки уже закончились
+    val noSchedule: Boolean = false   // расписание ещё не добавлено
 )
 
 object Schedule {
@@ -51,29 +58,34 @@ object Schedule {
         t(14, 20) to t(15, 0)
     )
 
-    /** Расписание по умолчанию (названия по-русски). */
-    val defaultWeek: List<List<String>> = listOf(
-        listOf("Внеурочка", "Английский", "ОБЗР", "Алгебра", "Русский", "Литература", "Физика", "Физкультура"),
-        listOf("Биология", "Английский", "Ест. / Фин. грамотность", "Труд", "Информатика", "Геометрия", "История", "Юный химик"),
-        listOf("География", "История", "Химия", "Русский", "Алгебра", "Вероятность и статистика", "Физкультура", "Конструирование и моделирование"),
-        listOf("Английский", "Биология", "Геометрия", "Россия — мои горизонты", "Русский", "Физика", "География", "Волейбол"),
-        listOf("История", "Алгебра", "Химия", "Литература", "Л/А", "Музыка", "Информатика")
-    )
-
     /** Неделя и звонки хранятся вместе и подменяются целиком, чтобы читатели видели согласованную пару. */
     private class Data(val week: List<List<String>>, val bells: List<Pair<Int, Int>>)
 
-    @Volatile private var data = Data(defaultWeek, defaultBells)
+    private val emptyWeek: List<List<String>> = List(5) { emptyList<String>() }
 
-    /** Текущие звонки и расписание (стандартные или загруженные пользователем). */
+    @Volatile private var data = Data(emptyWeek, defaultBells)
+
+    /** Текущие расписание и звонки. Пока пользователь ничего не добавил, расписание пустое. */
     val week: List<List<String>> get() = data.week
     val bells: List<Pair<Int, Int>> get() = data.bells
+    val isEmpty: Boolean get() = data.week.all { it.isEmpty() }
 
-    /** Подхватить своё расписание из настроек (если оно есть и разобралось), иначе — стандартное. */
+    /** Дополняет звонки до [n] уроков: каждый следующий — через 10 минут после предыдущего, 45 минут. */
+    fun extend(base: List<Pair<Int, Int>>, n: Int): List<Pair<Int, Int>> {
+        val out = base.toMutableList()
+        while (out.size < n) {
+            val s = ((out.lastOrNull()?.second ?: (8 * 60 + 35)) + 10).coerceAtMost(23 * 60 + 14)
+            out.add(s to s + 45)
+        }
+        return out
+    }
+
+    /** Подхватить из настроек расписание (если добавлено и разбирается) и звонки (свои или стандартные). */
     fun load(ctx: Context) {
         val parsed = Prefs.customSchedule(ctx)?.let { ScheduleParser.parse(it) }
-        data = if (parsed is ScheduleParser.Result.Ok) Data(parsed.week, parsed.bells)
-        else Data(defaultWeek, defaultBells)
+        val week = if (parsed is ScheduleParser.Result.Ok) parsed.week else emptyWeek
+        val n = maxOf(1, week.maxOf { it.size })
+        data = Data(week, extend(Prefs.bells(ctx) ?: defaultBells, n))
     }
 
     /** Английские названия предметов. Неизвестные (свои) остаются как есть. */
@@ -111,6 +123,14 @@ object Schedule {
     fun offTitle(lang: String) = tr(lang, "Сегодня выходной", "Day off today")
     fun offShort(lang: String) = tr(lang, "Выходной", "Day off")
     fun offCheer(lang: String) = tr(lang, "Отдыхай!", "Rest up!")
+    fun doneTitle(lang: String) = tr(lang, "Уроки окончены", "Lessons are over")
+    fun doneCheer(lang: String) = tr(lang, "Отдыхай!", "Rest up!")
+    fun doneHome(lang: String) = tr(lang, "Иди домой!", "Go home!")
+    fun emptyTitle(lang: String) = tr(lang, "Расписание пусто", "Schedule is empty")
+    fun emptyHint(lang: String) = tr(lang, "Добавьте расписание", "Add a schedule")
+    fun emptyWidget(lang: String) =
+        tr(lang, "Сначала добавьте расписание в приложении", "First add your schedule in the app")
+
     fun offNext(st: State, lang: String) =
         tr(lang, "Далее: ", "Next: ") + "${st.focus.shortDay} ${st.focus.start}"
 
@@ -165,6 +185,13 @@ object Schedule {
         val sod = now.toLocalTime().toSecondOfDay()
         val nextLabel = tr(lang, "СЛЕДУЮЩИЙ УРОК", "NEXT LESSON")
 
+        if (week.all { it.isEmpty() }) {
+            return State(
+                tr(lang, "НЕТ РАСПИСАНИЯ", "NO SCHEDULE"), "", null, day, -1,
+                Slot("", "", "", "", "", false, 0), emptyList(), noSchedule = true
+            )
+        }
+
         val lessons = if (day in 0..4) week[day] else emptyList()
 
         for (i in lessons.indices) {
@@ -199,12 +226,16 @@ object Schedule {
                 slots[0], slots.take(3), dayOff = true
             )
         }
-        return State(nextLabel, "", null, day, -1, slots[0], slots.drop(1))
+        // Последний урок закончился
+        return State(
+            tr(lang, "УРОКИ ОКОНЧЕНЫ", "LESSONS ARE OVER"), "", null, day, -1,
+            slots[0], slots.take(3), done = true
+        )
     }
 
     /** Когда в следующий раз нужно обновить виджет. */
     fun nextRefreshMillis(now: ZonedDateTime, state: State): Long =
-        state.targetMillis
+        state.targetMillis?.let { it + 1000 }
             ?: now.toLocalDate().plusDays(1).atStartOfDay(now.zone).plusMinutes(1)
                 .toInstant().toEpochMilli()
 
@@ -228,7 +259,12 @@ object Schedule {
 object ScheduleParser {
 
     sealed class Result {
-        class Ok(val week: List<List<String>>, val bells: List<Pair<Int, Int>>, val lessons: Int) : Result()
+        class Ok(
+            val week: List<List<String>>,
+            val customBells: Map<Int, Pair<Int, Int>>, // время уроков, указанное прямо в файле
+            val lessons: Int,
+            val maxLessons: Int
+        ) : Result()
         class Error(val ru: String, val en: String) : Result()
     }
 
@@ -318,18 +354,7 @@ object ScheduleParser {
             )
         }
 
-        // Звонки: свои (если указаны время) → стандартные → досчитанные (45 мин + 10 мин перемена)
-        val maxN = lessons.maxOf { it.size }
-        val bells = ArrayList<Pair<Int, Int>>()
-        for (i in 0 until maxN) {
-            val b = custom[i] ?: Schedule.defaultBells.getOrNull(i) ?: run {
-                val prevEnd = bells.lastOrNull()?.second ?: (8 * 60 + 45)
-                val s = prevEnd + 10
-                s to (s + 45)
-            }
-            bells.add(b)
-        }
-        return Result.Ok(lessons, bells, total)
+        return Result.Ok(lessons, custom, total, lessons.maxOf { it.size })
     }
 
     /** Шаблон для кнопки «Скопировать шаблон». */
@@ -360,4 +385,50 @@ object ScheduleParser {
 // время берётся по номеру урока из первого дня, где оно указано:
 // 8:45-9:25 Алгебра
 """
+}
+
+/** Чтение файла и сохранение расписания — общее для настроек и редактора. */
+object ScheduleIO {
+
+    /** Текст в UTF-8 / UTF-16 (с BOM); если не получилось — как windows-1251. */
+    fun decode(b: ByteArray): String {
+        if (b.size >= 2 && ((b[0] == 0xFF.toByte() && b[1] == 0xFE.toByte()) ||
+                (b[0] == 0xFE.toByte() && b[1] == 0xFF.toByte()))
+        ) return String(b, Charsets.UTF_16)
+        return try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(b)).toString()
+        } catch (e: CharacterCodingException) {
+            String(b, Charset.forName("windows-1251"))
+        }
+    }
+
+    /** Читает выбранный файл. null — не удалось прочитать или он слишком большой. */
+    fun read(ctx: Context, uri: Uri): String? {
+        val bytes = try {
+            ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+        } catch (e: Exception) {
+            null
+        }
+        if (bytes == null || bytes.size > 200_000) return null
+        return decode(bytes)
+    }
+
+    /** Разбирает текст и, если всё хорошо, сохраняет расписание (и время уроков из файла), обновляет виджет. */
+    fun save(ctx: Context, text: String): ScheduleParser.Result {
+        val r = ScheduleParser.parse(text)
+        if (r is ScheduleParser.Result.Ok) {
+            if (r.customBells.isNotEmpty()) {
+                val m = Schedule.extend(Prefs.bells(ctx) ?: Schedule.defaultBells, r.maxLessons).toMutableList()
+                for ((i, b) in r.customBells) if (i < m.size) m[i] = b
+                Prefs.setBells(ctx, m)
+            }
+            Prefs.setCustomSchedule(ctx, text)
+            Schedule.load(ctx)
+            ScheduleWidget.update(ctx)
+        }
+        return r
+    }
 }

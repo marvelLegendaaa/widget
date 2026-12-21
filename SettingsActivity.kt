@@ -19,10 +19,6 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.Charset
-import java.nio.charset.CodingErrorAction
 
 class SettingsActivity : Activity() {
 
@@ -41,9 +37,20 @@ class SettingsActivity : Activity() {
         if (bold) setTypeface(typeface, Typeface.BOLD)
     }
 
+    private var shownKey = ""
+
+    private fun stateKey() =
+        (Prefs.customSchedule(this) != null).toString() + "|" + Prefs.imageFile(this).exists()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         build()
+    }
+
+    /** Вернулись из редактора расписания или фото — обновляем подписи. */
+    override fun onResume() {
+        super.onResume()
+        if (shownKey.isNotEmpty() && shownKey != stateKey()) recreate()
     }
 
     private fun card() = LinearLayout(this).apply {
@@ -162,39 +169,14 @@ class SettingsActivity : Activity() {
         }
     }
 
-    /** Читает текст в UTF-8 / UTF-16 (с BOM); если не получилось — как windows-1251. */
-    private fun decode(b: ByteArray): String {
-        if (b.size >= 2 && ((b[0] == 0xFF.toByte() && b[1] == 0xFE.toByte()) ||
-                (b[0] == 0xFE.toByte() && b[1] == 0xFF.toByte()))
-        ) return String(b, Charsets.UTF_16)
-        return try {
-            Charsets.UTF_8.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(b)).toString()
-        } catch (e: CharacterCodingException) {
-            String(b, Charset.forName("windows-1251"))
-        }
-    }
-
     private fun importText(uri: Uri) {
-        val bytes = try {
-            contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        } catch (e: Exception) {
-            null
-        }
-        if (bytes == null) {
-            toast(tr(lang, "Не удалось прочитать файл", "Couldn't read the file"))
+        val text = ScheduleIO.read(this, uri)
+        if (text == null) {
+            toast(tr(lang, "Не удалось прочитать файл (или он слишком большой)", "Couldn't read the file (or it is too large)"))
             return
         }
-        if (bytes.size > 200_000) {
-            toast(tr(lang, "Файл слишком большой для расписания", "The file is too large for a schedule"))
-            return
-        }
-        val text = decode(bytes)
-        when (val r = ScheduleParser.parse(text)) {
+        when (val r = ScheduleIO.save(this, text)) {
             is ScheduleParser.Result.Ok -> {
-                Prefs.setCustomSchedule(this, text)
                 toast(
                     tr(
                         lang,
@@ -202,7 +184,7 @@ class SettingsActivity : Activity() {
                         "Schedule loaded: ${r.lessons} lessons per week"
                     )
                 )
-                changed()
+                recreate()
             }
             is ScheduleParser.Result.Error -> toast(tr(lang, r.ru, r.en))
         }
@@ -241,6 +223,7 @@ class SettingsActivity : Activity() {
     private fun build() {
         pal = Palettes.resolve(this)
         lang = Prefs.lang(this)
+        shownKey = stateKey()
         Ui.applyWindow(this, pal)
 
         val root = LinearLayout(this).apply {
@@ -279,7 +262,9 @@ class SettingsActivity : Activity() {
             "light" to tr(lang, "Светлая", "Light"),
             "dark" to tr(lang, "Тёмная", "Dark"),
             "astra" to tr(lang, "Астра", "Astra"),
-            "gray" to tr(lang, "Серо-белая", "Gray & white")
+            "blood" to tr(lang, "Кровавая", "Blood"),
+            "ocean" to tr(lang, "Океаническая", "Ocean"),
+            "tropic" to tr(lang, "Тропическая", "Tropical")
         )
         for ((i, t) in themes.withIndex()) {
             if (i > 0) themeCard.addView(divider())
@@ -296,21 +281,32 @@ class SettingsActivity : Activity() {
         val schCard = card()
         schCard.addView(
             action(
-                if (hasCustom) tr(lang, "Своё расписание", "Custom schedule")
-                else tr(lang, "Стандартное расписание", "Default schedule"),
-                if (hasCustom) tr(lang, "Загружено из txt-файла", "Loaded from a txt file")
-                else tr(lang, "Можно загрузить своё из txt-файла", "You can load your own from a txt file")
+                if (hasCustom) tr(lang, "Расписание добавлено", "Schedule added")
+                else tr(lang, "Расписание не добавлено", "No schedule yet"),
+                if (hasCustom) tr(lang, "Оно показывается в приложении и на виджете", "Shown in the app and on the widget")
+                else tr(lang, "Введите его вручную или загрузите из txt-файла", "Type it in or load a txt file")
             )
+        )
+        schCard.addView(divider())
+        schCard.addView(
+            action(
+                if (hasCustom) tr(lang, "Изменить расписание", "Edit schedule")
+                else tr(lang, "Добавить расписание", "Add a schedule")
+            ) { startActivity(Intent(this, ScheduleEditActivity::class.java)) }
         )
         schCard.addView(divider())
         schCard.addView(action(tr(lang, "Загрузить из txt-файла", "Load from a txt file")) { pickText() })
         schCard.addView(divider())
+        schCard.addView(action(tr(lang, "Время уроков", "Lesson times")) {
+            startActivity(Intent(this, BellsActivity::class.java))
+        })
+        schCard.addView(divider())
         schCard.addView(action(tr(lang, "Как оформить файл", "File format")) { showHelp() })
         if (hasCustom) {
             schCard.addView(divider())
-            schCard.addView(action(tr(lang, "Вернуть стандартное", "Restore default")) {
+            schCard.addView(action(tr(lang, "Очистить расписание", "Clear schedule")) {
                 Prefs.setCustomSchedule(this, null)
-                toast(tr(lang, "Вернул стандартное расписание", "Default schedule restored"))
+                toast(tr(lang, "Расписание очищено", "Schedule cleared"))
                 changed()
             })
         }

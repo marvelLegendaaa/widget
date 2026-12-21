@@ -73,6 +73,7 @@ class MainActivity : Activity() {
     private fun currentKey() =
         Prefs.lang(this) + "|" + Prefs.theme(this) + "|" + resources.configuration.uiMode +
             "|" + (Prefs.customSchedule(this)?.hashCode() ?: 0) +
+            "|" + Prefs.bellsKey(this) +
             "|" + Prefs.imageFile(this).lastModified()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -214,24 +215,43 @@ class MainActivity : Activity() {
             .format(now).replaceFirstChar { it.uppercase() }
 
         tvLabel.text = st.label
-        if (st.dayOff) {
-            // Выходной: день недели в плитке, «Сегодня выходной» и «Отдыхай!»
-            tvTile.text = Schedule.shortDayName(now.dayOfWeek.value - 1, lang)
-            tvFocus.text = Schedule.offTitle(lang)
-            tvTime.text = Schedule.offCheer(lang)
-            tvCountdown.text = Schedule.offNext(st, lang)
-        } else {
-            tvTile.text = st.focus.num.toString()
-            tvFocus.text = st.focus.name
-            tvTime.text = st.focus.range
-            if (st.targetMillis != null) {
-                val sec = ((st.targetMillis - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
-                val time = if (sec >= 3600)
-                    "%d:%02d:%02d".format(sec / 3600, (sec % 3600) / 60, sec % 60)
-                else "%d:%02d".format(sec / 60, sec % 60)
-                tvCountdown.text = "$time  ${st.countdownLabel}"
-            } else {
-                tvCountdown.text = st.focus.day
+        tvTime.textSize = 30f
+        when {
+            st.noSchedule -> {
+                tvTile.text = "+"
+                tvFocus.text = Schedule.emptyTitle(lang)
+                tvTime.textSize = 22f
+                tvTime.text = Schedule.emptyHint(lang)
+                tvCountdown.text = ""
+            }
+            st.dayOff -> {
+                // Выходной: день недели в плитке, «Сегодня выходной» и «Отдыхай!»
+                tvTile.text = Schedule.shortDayName(now.dayOfWeek.value - 1, lang)
+                tvFocus.text = Schedule.offTitle(lang)
+                tvTime.text = Schedule.offCheer(lang)
+                tvCountdown.text = Schedule.offNext(st, lang)
+            }
+            st.done -> {
+                // Последний урок закончился
+                tvTile.text = Schedule.shortDayName(now.dayOfWeek.value - 1, lang)
+                tvFocus.text = Schedule.doneTitle(lang)
+                tvTime.textSize = 22f
+                tvTime.text = Schedule.doneCheer(lang) + " " + Schedule.doneHome(lang)
+                tvCountdown.text = Schedule.offNext(st, lang)
+            }
+            else -> {
+                tvTile.text = st.focus.num.toString()
+                tvFocus.text = st.focus.name
+                tvTime.text = st.focus.range
+                if (st.targetMillis != null) {
+                    val sec = ((st.targetMillis - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
+                    val time = if (sec >= 3600)
+                        "%d:%02d:%02d".format(sec / 3600, (sec % 3600) / 60, sec % 60)
+                    else "%d:%02d".format(sec / 60, sec % 60)
+                    tvCountdown.text = "$time  ${st.countdownLabel}"
+                } else {
+                    tvCountdown.text = st.focus.day
+                }
             }
         }
 
@@ -253,7 +273,36 @@ class MainActivity : Activity() {
         weekBox.removeAllViews()
         val week = Schedule.week
         val bells = Schedule.bells
+
+        if (Schedule.isEmpty) {
+            val c = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(18), dp(18), dp(18), dp(18))
+                background = Ui.glass(this@MainActivity, pal, 22, true)
+                layoutParams = lp(match, wrap).apply { bottomMargin = dp(12) }
+            }
+            c.addView(tv(tr(lang, "Расписания пока нет", "No schedule yet"), 18f, pal.text, true))
+            c.addView(tv(
+                tr(
+                    lang,
+                    "Введите его вручную или загрузите из txt-файла. После этого оно появится и здесь, и на виджете.",
+                    "Type it in or load a txt file. After that it will appear here and on the widget."
+                ), 14f, pal.sub
+            ).apply { setPadding(0, dp(6), 0, dp(14)) })
+            c.addView(TextView(this).apply {
+                text = tr(lang, "Добавить расписание", "Add a schedule")
+                textSize = 16f
+                gravity = Gravity.CENTER
+                setTextColor(pal.text)
+                setTypeface(typeface, Typeface.BOLD)
+                background = Ui.glass(this@MainActivity, pal, 16, true)
+                setPadding(dp(12), dp(14), dp(12), dp(14))
+                setOnClickListener { startActivity(Intent(this@MainActivity, ScheduleEditActivity::class.java)) }
+            })
+            weekBox.addView(c)
+        }
         for (d in week.indices) {
+            if (Schedule.isEmpty) break
             val isToday = d == st.dayIndex
             val c = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL

@@ -34,7 +34,18 @@
                 android:maxLines="1"
                 android:textSize="10sp" />
 
+            <TextView
+                android:id="@+id/w_msg"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:maxLines="4"
+                android:textSize="14sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <LinearLayout
+                android:id="@+id/w_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
@@ -83,6 +94,7 @@
                 android:textStyle="bold" />
 
             <LinearLayout
+                android:id="@+id/w_timer_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="1dp"
